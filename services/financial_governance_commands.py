@@ -1745,6 +1745,161 @@ def _validate_rule_dependencies_for_approval(
     return resolved
 
 
+def submit_rule_version_for_approval(
+    *,
+    property_id,
+    version_id,
+    actor_id,
+    submission_reason,
+    notify_emails=None,
+    property_name="",
+):
+    """
+    Transiciona una version de regla financiera de BORRADOR a PENDIENTE_APROBACION.
+    - Aisla estrictamente por property_id (condominio_id).
+    - Audita la transicion bajo un mismo trace_id.
+    - Es idempotente: si ya esta en PENDIENTE_APROBACION, retorna sin duplicar transicion.
+    - Los fallos de envio de correo no revierten la transicion en base de datos.
+    """
+    actor = _require_actor(
+        actor_id,
+        "FINANZAS_REGLA_EDITAR",
+        property_id,
+    )
+
+    submission_reason = _required_text(
+        submission_reason,
+        "FINANCIAL_SUBMISSION_REASON_REQUIRED",
+    )
+
+    trace_id = new_trace_id()
+    already_pending = False
+
+    with pool().connection() as connection:
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT
+                        version.*,
+                        rule.condominio_id,
+                        rule.codigo AS rule_code
+                    FROM financial_rule_versions version
+                    JOIN financial_rules rule
+                      ON rule.id=version.rule_id
+                    WHERE version.id=%s
+                      AND rule.condominio_id=%s
+                    FOR UPDATE
+                    """,
+                    (
+                        version_id,
+                        property_id,
+                    ),
+                )
+
+                current = cursor.fetchone()
+
+                if not current:
+                    raise ValueError(
+                        "FINANCIAL_RULE_VERSION_NOT_FOUND"
+                    )
+
+                current = dict(current)
+
+                if current["estado_codigo"] == "PENDIENTE_APROBACION":
+                    already_pending = True
+                    version = current
+                    audit = {"id": None}
+                elif current["estado_codigo"] != "BORRADOR":
+                    raise ValueError(
+                        "FINANCIAL_RULE_VERSION_NOT_SUBMITTABLE"
+                    )
+                else:
+                    resolved_dependencies = (
+                        _validate_rule_dependencies_for_approval(
+                            cursor,
+                            property_id=property_id,
+                            current=current,
+                        )
+                    )
+
+                    cursor.execute(
+                        """
+                        UPDATE financial_rule_versions
+                        SET
+                            estado_codigo='PENDIENTE_APROBACION',
+                            motivo_cambio=%s
+                        WHERE id=%s
+                        RETURNING *
+                        """,
+                        (
+                            submission_reason,
+                            version_id,
+                        ),
+                    )
+
+                    version = dict(cursor.fetchone())
+                    version["rule_code"] = current["rule_code"]
+
+                    audit = _insert_audit(
+                        cursor,
+                        actor=actor,
+                        property_id=property_id,
+                        operation_type="FINANCIAL_RULE_VERSION_SUBMITTED",
+                        entity="FINANCIAL_RULE_VERSION",
+                        entity_id=version_id,
+                        previous_status="BORRADOR",
+                        new_status="PENDIENTE_APROBACION",
+                        detail=submission_reason,
+                        metadata={
+                            "rule_id": version["rule_id"],
+                            "version_num": version["version_num"],
+                            "vigente_desde": version["vigente_desde"],
+                            "vigente_hasta": version["vigente_hasta"],
+                            "resolved_dependencies": resolved_dependencies,
+                        },
+                        trace_id=trace_id,
+                    )
+
+            connection.commit()
+
+        except Exception:
+            connection.rollback()
+            raise
+
+    notification_results = {"sent": [], "failed": [], "skipped": already_pending}
+
+    if not already_pending and notify_emails:
+        from services.mail import send_rule_approval_request_email
+
+        requested_by = actor.get("nombre") or actor.get("username") or str(actor["id"])
+        for dest in notify_emails:
+            if not dest:
+                continue
+            try:
+                send_rule_approval_request_email(
+                    destination=dest,
+                    property_name=property_name or f"Inmueble #{property_id}",
+                    rule_code=version.get("rule_code", ""),
+                    version_num=version.get("version_num", ""),
+                    requested_by=requested_by,
+                    request_reason=submission_reason,
+                    trace_id=trace_id,
+                )
+                notification_results["sent"].append(dest)
+            except Exception as exc:
+                notification_results["failed"].append(
+                    {"email": dest, "error": str(exc)}
+                )
+
+    version["audit_event_id"] = audit["id"]
+    version["trace_id"] = trace_id
+    version["already_pending"] = already_pending
+    version["notifications"] = notification_results
+
+    return version
+
+
 def approve_rule_version(
     *,
     property_id,

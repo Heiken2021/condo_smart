@@ -17,6 +17,7 @@ from services.financial_rule_dependencies import (
 )
 from services.financial_governance_commands import (
     approve_rule_version,
+    submit_rule_version_for_approval,
     close_rule_version,
     create_financial_rule,
     create_rule_version,
@@ -1201,6 +1202,109 @@ def _render_approval(
         "Versión aprobada correctamente."
     )
 
+    st.rerun()
+
+
+def _render_submit_for_approval(
+    *,
+    property_id,
+    user,
+    detail,
+    property_name="",
+):
+    """
+    Popup / panel de confirmacion para enviar un BORRADOR a PENDIENTE_APROBACION.
+    - Muestra resumen de negocio de la regla y destinatarios autorizados del inmueble.
+    - Ejecuta submit_rule_version_for_approval con auditoria trace_id e idempotencia.
+    """
+    draft = next(
+        (
+            v
+            for v in (detail.get("versions") or [])
+            if v.get("estado_codigo") == "BORRADOR"
+        ),
+        None,
+    )
+    if not draft:
+        st.info("No hay ninguna versión en estado BORRADOR para enviar a aprobación.")
+        return
+
+    from services.property_admins import list_admins
+
+    admins = list_admins(property_id) or []
+    notify_emails = [
+        a.get("email")
+        for a in admins
+        if a.get("email") and a.get("activo", True)
+    ]
+
+    rule_code = detail.get("codigo") or draft.get("rule_code") or ""
+    version_num = draft.get("version_num", "")
+
+    st.markdown(
+        f"**➡️ Enviar a aprobación:** `{rule_code}` (v{version_num})"
+    )
+    st.caption(
+        "Se notificará por correo gobernado únicamente a los administradores/revisores autorizados de este inmueble."
+    )
+    if notify_emails:
+        st.write("**Destinatarios:** " + ", ".join(notify_emails))
+    else:
+        st.warning("No se encontraron correos activos de administradores en este inmueble; el cambio de estado sí quedará registrado.")
+
+    reason = st.text_input(
+        "Motivo de envío a aprobación",
+        value="Regla lista para revisión y aprobación",
+        key=f"submit_rule_reason_{property_id}_{draft['id']}",
+    )
+
+    col_send, col_cancel = st.columns(2)
+    with col_send:
+        clicked = st.button(
+            "Confirmar envío a aprobación",
+            type="primary",
+            key=f"submit_rule_confirm_{draft['id']}",
+        )
+    with col_cancel:
+        cancel_clicked = st.button(
+            "Cancelar",
+            key=f"submit_rule_cancel_{draft['id']}",
+        )
+
+    if cancel_clicked:
+        _clear_action(property_id)
+        st.rerun()
+
+    if not clicked:
+        return
+
+    try:
+        res = submit_rule_version_for_approval(
+            property_id=property_id,
+            version_id=draft["id"],
+            actor_id=user["id"],
+            submission_reason=reason.strip(),
+            notify_emails=notify_emails,
+            property_name=property_name,
+        )
+    except Exception as exc:
+        st.error(f"No fue posible enviar la versión a aprobación: {exc}")
+        return
+
+    _clear_action(property_id)
+    notif = res.get("notifications") or {}
+    if res.get("already_pending"):
+        st.info("La versión ya se encontraba en estado Pendiente de aprobación.")
+    elif notif.get("failed"):
+        st.warning(
+            f"Versión enviada a aprobación (trace_id: {res.get('trace_id')}), "
+            f"pero falló el envío de {len(notif['failed'])} correo(s)."
+        )
+    else:
+        st.success(
+            f"Versión enviada a aprobación correctamente. "
+            f"Correos enviados: {len(notif.get('sent') or [])} | trace_id: {res.get('trace_id')}"
+        )
     st.rerun()
 
 
