@@ -422,9 +422,9 @@ def approve_financial_objective(
 
                 current = dict(current)
 
-                if (
-                    current["estado_codigo"]
-                    != "BORRADOR"
+                if current["estado_codigo"] not in (
+                    "BORRADOR",
+                    "PENDIENTE_APROBACION",
                 ):
                     raise ValueError(
                         "FINANCIAL_OBJECTIVE_NOT_APPROVABLE"
@@ -465,7 +465,7 @@ def approve_financial_objective(
                         "FINANCIAL_OBJECTIVE"
                     ),
                     entity_id=objective_id,
-                    previous_status="BORRADOR",
+                    previous_status=current["estado_codigo"],
                     new_status="APROBADO",
                     detail=approval_reason,
                     metadata={

@@ -1430,7 +1430,7 @@ def render_rule_lifecycle_actions(
         detail
     )
 
-    buttons = st.columns(6)
+    buttons = st.columns(7)
 
     with buttons[0]:
         if st.button(
@@ -1481,6 +1481,24 @@ def render_rule_lifecycle_actions(
 
     with buttons[3]:
         if st.button(
+            "Enviar a aprobación",
+            disabled=(
+                not can_manage
+                or draft is None
+            ),
+            help=(
+                "Envía el borrador a revisión y notifica "
+                "a los administradores/revisores del inmueble."
+            ),
+            use_container_width=True,
+        ):
+            _set_action(
+                property_id,
+                "SUBMIT_APPROVAL",
+            )
+
+    with buttons[4]:
+        if st.button(
             "Aprobar",
             disabled=(
                 not can_approve
@@ -1493,7 +1511,7 @@ def render_rule_lifecycle_actions(
                 "APPROVE",
             )
 
-    with buttons[4]:
+    with buttons[5]:
         if st.button(
             "Finalizar vigencia",
             disabled=(
@@ -1507,7 +1525,7 @@ def render_rule_lifecycle_actions(
                 "CLOSE",
             )
 
-    with buttons[5]:
+    with buttons[6]:
         if st.button(
             "Auditoría",
             use_container_width=True,
@@ -1543,6 +1561,13 @@ def render_rule_lifecycle_actions(
             version_num=(
                 _next_version(detail)
             ),
+        )
+
+    elif action == "SUBMIT_APPROVAL":
+        _render_submit_for_approval(
+            property_id=property_id,
+            user=user,
+            detail=detail,
         )
 
     elif action == "APPROVE":
