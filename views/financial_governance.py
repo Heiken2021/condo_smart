@@ -1371,35 +1371,104 @@ def _render_dynamic_rule_catalog(*, property_id, user):
     )
 
     if catalog:
-        catalog_display = pd.DataFrame([
-            {
-                "Regla": row["definition_name"],
-                "Código": row["definition_code"],
-                "Origen": _context_label(row["origin_label"]),
-                "Disponible para": business_applicability(row["applicability_label"]),
-                "Asignación al inmueble": _context_label(row["assignment_label"]),
-                "Semáforo": ("🔴 No compatible" if not row["compatible"] else ("🟢 Operativa" if row["activo"] else "🟠 Inactiva")),
-                "Estado": "Activa" if row["activo"] else "Inactiva",
-            }
-            for row in catalog
-        ])
-        _visual_semantics_legend()
-        catalog_event = st.dataframe(
-            catalog_display,
-            hide_index=True,
-            use_container_width=True,
-            selection_mode="single-row",
-            on_select="rerun",
-            key=f"global_rule_catalog_grid_{property_id}",
-        )
-        selected_rows = (
-            catalog_event.selection.rows
-            if catalog_event and catalog_event.selection
-            else []
-        )
-        if selected_rows:
-            selected = catalog[selected_rows[0]]
-            st.session_state[f"selected_global_catalog_rule_{property_id}"] = selected["definition_id"]
+        f_col1, f_col2, f_col3 = st.columns([2, 1.3, 1.1])
+        with f_col1:
+            search_q = st.text_input(
+                "Buscar regla",
+                placeholder="Nombre o código...",
+                label_visibility="collapsed",
+                key=f"catalog_search_{property_id}",
+            ).strip().lower()
+        with f_col2:
+            filter_mode = st.selectbox(
+                "Filtro",
+                ["Todas", "Disponibles para asignar", "Asignadas / Propias", "No compatibles"],
+                label_visibility="collapsed",
+                key=f"catalog_filter_{property_id}",
+            )
+        with f_col3:
+            view_mode = st.radio(
+                "Vista",
+                ["Tarjetas", "Tabla"],
+                horizontal=True,
+                label_visibility="collapsed",
+                key=f"catalog_view_mode_{property_id}",
+            )
+
+        filtered_catalog = []
+        for row in catalog:
+            name_l = str(row.get("definition_name") or "").lower()
+            code_l = str(row.get("definition_code") or "").lower()
+            if search_q and search_q not in name_l and search_q not in code_l:
+                continue
+            assign_l = str(row.get("assignment_label") or "").lower()
+            if filter_mode == "Disponibles para asignar" and not row.get("can_adopt"):
+                continue
+            if filter_mode == "Asignadas / Propias" and not any(k in assign_l for k in ("propia", "heredada", "modificada")):
+                continue
+            if filter_mode == "No compatibles" and row.get("compatible"):
+                continue
+            filtered_catalog.append(row)
+
+        if not filtered_catalog:
+            st.info("No hay reglas que coincidan con los filtros actuales.")
+        elif view_mode == "Tarjetas":
+            selected_id = st.session_state.get(f"selected_global_catalog_rule_{property_id}")
+            cols = st.columns(2)
+            for idx, row in enumerate(filtered_catalog):
+                with cols[idx % 2]:
+                    with st.container(border=True):
+                        sem = "🔴 No compatible" if not row["compatible"] else ("🟢 Operativa" if row["activo"] else "🟠 Inactiva")
+                        is_selected = selected_id == row["definition_id"]
+                        h_left, h_right = st.columns([3, 1.4])
+                        with h_left:
+                            st.markdown(f"**{row['definition_name']}**")
+                            st.caption(f"`{row['definition_code']}` · {_context_label(row['origin_label'])}")
+                        with h_right:
+                            st.caption(sem)
+                        st.caption(f"**Disponible para:** {business_applicability(row['applicability_label'])}")
+                        b_left, b_right = st.columns([2.2, 1.2])
+                        with b_left:
+                            st.write(f"**Asignación:** {_context_label(row['assignment_label'])}")
+                        with b_right:
+                            if st.button(
+                                "Seleccionada" if is_selected else "Seleccionar",
+                                type="primary" if is_selected else "secondary",
+                                use_container_width=True,
+                                key=f"select_card_{property_id}_{row['definition_id']}",
+                            ):
+                                st.session_state[f"selected_global_catalog_rule_{property_id}"] = row["definition_id"]
+                                st.rerun()
+        else:
+            catalog_display = pd.DataFrame([
+                {
+                    "Regla": row["definition_name"],
+                    "Código": row["definition_code"],
+                    "Origen": _context_label(row["origin_label"]),
+                    "Disponible para": business_applicability(row["applicability_label"]),
+                    "Asignación al inmueble": _context_label(row["assignment_label"]),
+                    "Semáforo": ("🔴 No compatible" if not row["compatible"] else ("🟢 Operativa" if row["activo"] else "🟠 Inactiva")),
+                    "Estado": "Activa" if row["activo"] else "Inactiva",
+                }
+                for row in filtered_catalog
+            ])
+            _visual_semantics_legend()
+            catalog_event = st.dataframe(
+                catalog_display,
+                hide_index=True,
+                use_container_width=True,
+                selection_mode="single-row",
+                on_select="rerun",
+                key=f"global_rule_catalog_grid_{property_id}",
+            )
+            selected_rows = (
+                catalog_event.selection.rows
+                if catalog_event and catalog_event.selection
+                else []
+            )
+            if selected_rows:
+                selected = filtered_catalog[selected_rows[0]]
+                st.session_state[f"selected_global_catalog_rule_{property_id}"] = selected["definition_id"]
     else:
         st.info("El catálogo global todavía no contiene definiciones activas.")
 
