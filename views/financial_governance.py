@@ -686,8 +686,8 @@ def _render_rules(
                     is_sel = current_sel == idx
                     h1, h2 = st.columns([2.8, 1.4])
                     with h1:
-                        st.markdown(f"**{row['display_name']}**")
-                        st.caption(f"`{row['display_code']}` · {row['dominio_codigo']} · {_context_label(row.get('origin_label'))}")
+                        st.markdown(f"#### {row['display_name']}")
+                        st.markdown(f"**ID:** **{row['display_code']}** &nbsp;·&nbsp; {row['dominio_codigo']} &nbsp;·&nbsp; {_context_label(row.get('origin_label'))}")
                     with h2:
                         st.caption(f"{sem} {status_lbl}")
                     st.caption(
@@ -700,7 +700,7 @@ def _render_rules(
                         st.caption(f"**Aplicación:** {scope_txt} ({row['scope_label'] or '—'})")
                     with b2:
                         if st.button(
-                            "Seleccionada" if is_sel else "Seleccionar",
+                            "✓ Seleccionada ↓" if is_sel else "Gestionar →",
                             type="primary" if is_sel else "secondary",
                             use_container_width=True,
                             key=f"cfg_card_btn_{property_id}_{idx}_{row['display_code']}",
@@ -709,6 +709,11 @@ def _render_rules(
                             st.rerun()
         if current_sel is not None and 0 <= current_sel < len(filtered):
             selected_card_idx = current_sel
+            sel_row = filtered[current_sel]
+            st.success(
+                f"Regla activa: **{sel_row['display_name']}** (**{sel_row['display_code']}**) — "
+                "desplázate hacia abajo para ver sus acciones (Enviar a aprobación, Editar borrador, Aprobar, Auditoría)."
+            )
     else:
         event = st.dataframe(
             display,
