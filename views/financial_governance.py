@@ -658,26 +658,77 @@ def _render_rules(
         ]
     )
 
-    _visual_semantics_legend()
-    event = st.dataframe(
-        display,
-        hide_index=True,
-        use_container_width=True,
-        selection_mode="single-row",
-        on_select="rerun",
-        key=(
-            f"governance_rules_grid_"
-            f"{property_id}"
-        ),
-        column_config={
-            "Desde": st.column_config.TextColumn(
-                "Desde",
+    v_left, v_right = st.columns([3, 1.2])
+    with v_left:
+        _visual_semantics_legend()
+    with v_right:
+        cfg_view_mode = st.radio(
+            "Vista",
+            ["Tarjetas", "Tabla"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key=f"governance_rules_view_mode_{property_id}",
+        )
+
+    event = None
+    selected_card_idx = None
+    if cfg_view_mode == "Tarjetas":
+        sel_key = f"selected_governance_rule_idx_{property_id}"
+        current_sel = st.session_state.get(sel_key)
+        cols = st.columns(2)
+        for idx, row in enumerate(filtered):
+            with cols[idx % 2]:
+                with st.container(border=True):
+                    sem = _operational_semaphore(row["status"])
+                    status_lbl = _semantic_status(row["status"])
+                    desde_txt = _date(row["vigente_desde"]) if row["vigente_desde"] is not None else "—"
+                    hasta_txt = _date(row["vigente_hasta"]) if row["vigente_hasta"] is not None else "Sin fecha de término"
+                    is_sel = current_sel == idx
+                    h1, h2 = st.columns([2.8, 1.4])
+                    with h1:
+                        st.markdown(f"**{row['display_name']}**")
+                        st.caption(f"`{row['display_code']}` · {row['dominio_codigo']} · {_context_label(row.get('origin_label'))}")
+                    with h2:
+                        st.caption(f"{sem} {status_lbl}")
+                    st.caption(
+                        f"**Versión:** {row['version_label']} · "
+                        f"**Vigencia:** {desde_txt} → {hasta_txt}"
+                    )
+                    b1, b2 = st.columns([2.2, 1.2])
+                    with b1:
+                        scope_txt = business_scope(row["scope"]) if row.get("configured") else "Sin configurar"
+                        st.caption(f"**Aplicación:** {scope_txt} ({row['scope_label'] or '—'})")
+                    with b2:
+                        if st.button(
+                            "Seleccionada" if is_sel else "Seleccionar",
+                            type="primary" if is_sel else "secondary",
+                            use_container_width=True,
+                            key=f"cfg_card_btn_{property_id}_{idx}_{row['display_code']}",
+                        ):
+                            st.session_state[sel_key] = idx
+                            st.rerun()
+        if current_sel is not None and 0 <= current_sel < len(filtered):
+            selected_card_idx = current_sel
+    else:
+        event = st.dataframe(
+            display,
+            hide_index=True,
+            use_container_width=True,
+            selection_mode="single-row",
+            on_select="rerun",
+            key=(
+                f"governance_rules_grid_"
+                f"{property_id}"
             ),
-            "Hasta": st.column_config.TextColumn(
-                "Hasta",
-            ),
-        },
-    )
+            column_config={
+                "Desde": st.column_config.TextColumn(
+                    "Desde",
+                ),
+                "Hasta": st.column_config.TextColumn(
+                    "Hasta",
+                ),
+            },
+        )
 
     _render_governance_dashboard(
         property_id=property_id,
