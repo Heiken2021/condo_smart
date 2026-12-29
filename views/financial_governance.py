@@ -311,8 +311,17 @@ def _timeline_chart(rows):
     st.caption("Las reglas sin fecha Hasta conservan su vigencia abierta; la fecha actual se usa sólo como extremo visual del timeline.")
 
 
+
+def _rule_id_badge(code: str) -> str:
+    safe = str(code or "—").replace("<", "&lt;").replace(">", "&gt;")
+    return (
+        f'<span style="display:inline-block;background:#E0E7FF;border:1px solid #A5B4FC;'
+        f'color:#1E3A8A;font-weight:700;font-size:0.9rem;padding:2px 8px;'
+        f'border-radius:6px;letter-spacing:0.02em;">{safe}</span>'
+    )
+
+
 def _render_governance_dashboard(*, property_id, user, property_rows):
-    st.divider()
     st.markdown("#### Dashboard ejecutivo de Gobierno Financiero")
     st.caption(
         "Vista ejecutiva de sólo lectura. Resume catálogo, compatibilidad, configuración, "
@@ -474,6 +483,18 @@ def _render_rules(
     property_id,
     user,
 ):
+    filtered = list_financial_rule_grid(
+        property_id=property_id,
+        user=user,
+        include_available=True,
+    )
+    _render_governance_dashboard(
+        property_id=property_id,
+        user=user,
+        property_rows=filtered,
+    )
+
+    st.divider()
     st.markdown("### Reglas de negocio")
 
     _render_dynamic_rule_catalog(property_id=property_id, user=user)
@@ -687,7 +708,10 @@ def _render_rules(
                     h1, h2 = st.columns([2.8, 1.4])
                     with h1:
                         st.markdown(f"#### {row['display_name']}")
-                        st.markdown(f"**ID:** **{row['display_code']}** &nbsp;·&nbsp; {row['dominio_codigo']} &nbsp;·&nbsp; {_context_label(row.get('origin_label'))}")
+                        st.markdown(
+                            f"{_rule_id_badge(row['display_code'])} &nbsp;·&nbsp; {row['dominio_codigo']} &nbsp;·&nbsp; {_context_label(row.get('origin_label'))}",
+                            unsafe_allow_html=True,
+                        )
                     with h2:
                         st.caption(f"{sem} {status_lbl}")
                     st.caption(
@@ -706,6 +730,7 @@ def _render_rules(
                             key=f"cfg_card_btn_{property_id}_{idx}_{row['display_code']}",
                         ):
                             st.session_state[sel_key] = idx
+                            st.session_state[f"scroll_to_ficha_{property_id}"] = True
                             st.rerun()
         if current_sel is not None and 0 <= current_sel < len(filtered):
             selected_card_idx = current_sel
@@ -735,11 +760,7 @@ def _render_rules(
             },
         )
 
-    _render_governance_dashboard(
-        property_id=property_id,
-        user=user,
-        property_rows=filtered,
-    )
+
 
     selected_rows = (
         event.selection.rows
@@ -799,7 +820,22 @@ def _render_rules(
         return
 
     st.divider()
+    st.markdown('<div id="ficha-regla-anchor"></div>', unsafe_allow_html=True)
     st.markdown("### Ficha de la regla")
+    if st.session_state.pop(f"scroll_to_ficha_{property_id}", False):
+        import streamlit.components.v1 as components
+        components.html(
+            """
+            <script>
+              setTimeout(function() {
+                const doc = window.parent.document;
+                const el = doc.getElementById('ficha-regla-anchor');
+                if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+              }, 120);
+            </script>
+            """,
+            height=0,
+        )
 
     state_col, scope_col, intel_col = (
         st.columns(3)
@@ -1478,8 +1514,11 @@ def _render_dynamic_rule_catalog(*, property_id, user):
                         is_selected = selected_id == row["definition_id"]
                         h_left, h_right = st.columns([3, 1.4])
                         with h_left:
-                            st.markdown(f"**{row['definition_name']}**")
-                            st.caption(f"`{row['definition_code']}` · {_context_label(row['origin_label'])}")
+                            st.markdown(f"#### {row['definition_name']}")
+                            st.markdown(
+                                f"{_rule_id_badge(row['definition_code'])} &nbsp;·&nbsp; {_context_label(row['origin_label'])}",
+                                unsafe_allow_html=True,
+                            )
                         with h_right:
                             st.caption(sem)
                         st.caption(f"**Disponible para:** {business_applicability(row['applicability_label'])}")
