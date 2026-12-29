@@ -731,6 +731,7 @@ def _render_rules(
                         ):
                             st.session_state[sel_key] = idx
                             st.session_state[f"scroll_to_ficha_{property_id}"] = True
+                            st.session_state[f"scroll_nonce_{property_id}"] = st.session_state.get(f"scroll_nonce_{property_id}", 0) + 1
                             st.rerun()
         if current_sel is not None and 0 <= current_sel < len(filtered):
             selected_card_idx = current_sel
@@ -828,14 +829,16 @@ def _render_rules(
     st.markdown("### Ficha de la regla")
     if st.session_state.pop(f"scroll_to_ficha_{property_id}", False):
         import streamlit.components.v1 as components
+        _nonce = st.session_state.get(f"scroll_nonce_{property_id}", 0)
         components.html(
-            """
+            f"""
+            <!-- scroll-nonce:{_nonce} -->
             <script>
-              setTimeout(function() {
+              setTimeout(function() {{
                 const doc = window.parent.document;
                 const el = doc.getElementById('ficha-regla-anchor');
-                if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-              }, 120);
+                if (el) {{ el.scrollIntoView({{ behavior: 'smooth', block: 'start' }}); }}
+              }}, 150);
             </script>
             """,
             height=0,
