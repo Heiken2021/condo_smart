@@ -763,10 +763,14 @@ def _render_rules(
 
 
     selected_rows = (
-        event.selection.rows
-        if event
-        and event.selection
-        else []
+        [selected_card_idx]
+        if selected_card_idx is not None
+        else (
+            event.selection.rows
+            if event
+            and event.selection
+            else []
+        )
     )
 
     if selected_rows:
